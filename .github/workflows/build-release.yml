@@ -23,7 +23,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Set up JDK 17
         uses: actions/setup-java@v5
@@ -32,32 +32,32 @@ jobs:
           java-version: '17'
 
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platforms;android-36 build-tools;35.0.0 platform-tools'
 
       - name: Set up Gradle 8.14.3
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v5
         with:
           gradle-version: '8.14.3'
 
       - name: Build R8-optimized APK
-        run: gradle --no-daemon assembleDebug --console=plain
+        run: gradle --no-daemon assembleDebug --console=plain --stacktrace
 
       - name: Rename APK artifact
-        run: |
-          cp app/build/outputs/apk/debug/app-debug.apk c-tools-optimized.apk
+        run: cp app/build/outputs/apk/debug/app-debug.apk c-tools-optimized.apk
 
       - name: Upload APK Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: c-tools-apk
           path: c-tools-optimized.apk
 
       - name: Create GitHub Release (on tag or manual tag input)
         if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && github.event.inputs.release_tag != '')
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || github.event.inputs.release_tag }}
           name: C Tools ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || github.event.inputs.release_tag }}
           generate_release_notes: true
-          files: |
-            c-tools-optimized.apk
+          files: c-tools-optimized.apk
