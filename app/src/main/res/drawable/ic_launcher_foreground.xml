@@ -1,0 +1,41 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- 2x2 Tool Tiles inside the 66dp safe zone (21..87) -->
+    <!-- Top-left tile (Calculator) -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M31,27 h18 a4,4 0 0,1 4,4 v18 a4,4 0 0,1 -4,4 h-18 a4,4 0 0,1 -4,-4 v-18 a4,4 0 0,1 4,-4 z" />
+    <path
+        android:fillColor="#2563EB"
+        android:pathData="M38.5,33 h3 v5.5 h5.5 v3 h-5.5 v5.5 h-3 v-5.5 h-5.5 v-3 h5.5 z" />
+
+    <!-- Top-right tile (Calendar) -->
+    <path
+        android:fillColor="#DBEAFE"
+        android:pathData="M59,27 h18 a4,4 0 0,1 4,4 v18 a4,4 0 0,1 -4,4 h-18 a4,4 0 0,1 -4,-4 v-18 a4,4 0 0,1 4,-4 z" />
+    <path
+        android:fillColor="#1E3A8A"
+        android:pathData="M55,31 a4,4 0 0,1 4,-4 h18 a4,4 0 0,1 4,4 v4 h-26 z" />
+    <path
+        android:fillColor="#1E3A8A"
+        android:pathData="M62,40 h12 v3 h-12 z M62,45 h8 v3 h-8 z" />
+
+    <!-- Bottom-left tile (Contacts) -->
+    <path
+        android:fillColor="#CCFBF1"
+        android:pathData="M31,55 h18 a4,4 0 0,1 4,4 v18 a4,4 0 0,1 -4,4 h-18 a4,4 0 0,1 -4,-4 v-18 a4,4 0 0,1 4,-4 z" />
+    <path
+        android:fillColor="#0D9488"
+        android:pathData="M40,60 a4.5,4.5 0 1,1 0,9 a4.5,4.5 0 1,1 0,-9 z M32,76 c0,-4 3.5,-6.5 8,-6.5 s8,2.5 8,6.5 v1 h-16 z" />
+
+    <!-- Bottom-right tile (Clipboard / Notes) -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M59,55 h18 a4,4 0 0,1 4,4 v18 a4,4 0 0,1 -4,4 h-18 a4,4 0 0,1 -4,-4 v-18 a4,4 0 0,1 4,-4 z" />
+    <path
+        android:fillColor="#7C3AED"
+        android:pathData="M62,62 h12 v2.8 h-12 z M62,67.5 h12 v2.8 h-12 z M62,73 h8 v2.8 h-8 z" />
+</vector>
