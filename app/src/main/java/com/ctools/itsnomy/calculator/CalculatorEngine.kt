@@ -275,6 +275,10 @@ object CalculatorEngine {
             }
         }
 
+        private companion object {
+            const val DOMAIN_EPS = 1e-12
+        }
+
         private fun applyFunction(name: String, arg: Double): Double {
             val toRad = if (isDegreeMode) Math.toRadians(arg) else arg
             return when (name) {
@@ -293,13 +297,17 @@ object CalculatorEngine {
                     if (abs(res) < 1e-15) 0.0 else res
                 }
                 "asin" -> {
-                    if (arg < -1.0 || arg > 1.0) throw ArithmeticException("Domain error")
-                    val rad = asin(arg)
+                    if (!(arg >= -1.0 - DOMAIN_EPS && arg <= 1.0 + DOMAIN_EPS)) {
+                        throw ArithmeticException("Domain error (-1 ≤ x ≤ 1)")
+                    }
+                    val rad = asin(arg.coerceIn(-1.0, 1.0))
                     if (isDegreeMode) Math.toDegrees(rad) else rad
                 }
                 "acos" -> {
-                    if (arg < -1.0 || arg > 1.0) throw ArithmeticException("Domain error")
-                    val rad = acos(arg)
+                    if (!(arg >= -1.0 - DOMAIN_EPS && arg <= 1.0 + DOMAIN_EPS)) {
+                        throw ArithmeticException("Domain error (-1 ≤ x ≤ 1)")
+                    }
+                    val rad = acos(arg.coerceIn(-1.0, 1.0))
                     if (isDegreeMode) Math.toDegrees(rad) else rad
                 }
                 "atan" -> {
@@ -307,16 +315,16 @@ object CalculatorEngine {
                     if (isDegreeMode) Math.toDegrees(rad) else rad
                 }
                 "ln" -> {
-                    if (arg <= 0.0) throw ArithmeticException("Domain error")
+                    if (arg <= 0.0) throw ArithmeticException("Domain error (x > 0)")
                     ln(arg)
                 }
                 "log" -> {
-                    if (arg <= 0.0) throw ArithmeticException("Domain error")
+                    if (arg <= 0.0) throw ArithmeticException("Domain error (x > 0)")
                     log10(arg)
                 }
                 "sqrt" -> {
-                    if (arg < 0.0) throw ArithmeticException("Domain error")
-                    sqrt(arg)
+                    if (arg < -DOMAIN_EPS) throw ArithmeticException("Domain error (x ≥ 0)")
+                    sqrt(arg.coerceAtLeast(0.0))
                 }
                 "abs" -> abs(arg)
                 else -> throw IllegalArgumentException("Unknown function: $name")

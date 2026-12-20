@@ -1,8 +1,15 @@
 package com.ctools.itsnomy.contacts
 
+import android.Manifest
+import android.accounts.Account
 import android.content.ContentProviderOperation
+import android.content.ContentResolver
 import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
 import android.provider.ContactsContract
+import androidx.annotation.RequiresApi
+import androidx.core.content.ContextCompat
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -13,6 +20,11 @@ data class ContactEntry(
     val name: String,
     val phones: List<String>,
     val emails: List<String>
+)
+
+data class AddContactResult(
+    val success: Boolean,
+    val errorMessage: String? = null
 )
 
 data class LocalBackupInfo(
@@ -118,19 +130,219 @@ object ContactsHelper {
         name: String,
         phone: String,
         email: String
-    ): Boolean {
-        val trimmedName = name.trim()
-        if (trimmedName.isEmpty()) return false
+    ): Boolean = addContactDetailed(context, name, phone, email).success
 
+    fun addContactDetailed(
+        context: Context,
+        name: String,
+        phone: String,
+        email: String
+    ): AddContactResult {
+        val trimmedName = name.trim()
+        if (trimmedName.isEmpty()) {
+            return AddContactResult(false, "Contact name is required")
+        }
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+            return AddContactResult(false, "Write contacts permission required")
+        }
+
+        val trimmedPhone = phone.trim()
+        val trimmedEmail = email.trim()
+        val targets = collectAccountTargets(context)
+        var lastError: String? = null
+
+        for (target in targets) {
+            val ops = buildInsertOperations(target, trimmedName, trimmedPhone, trimmedEmail)
+            try {
+                val results = context.contentResolver.applyBatch(ContactsContract.AUTHORITY, ops)
+                if (results.isNotEmpty() && results[0].uri != null) {
+                    return AddContactResult(true)
+                }
+                lastError = "Contacts provider returned empty result"
+            } catch (_: SecurityException) {
+                return AddContactResult(false, "Contacts write permission denied")
+            } catch (e: Exception) {
+                lastError = e.message?.takeIf { it.isNotBlank() } ?: e::class.java.simpleName
+            }
+        }
+
+        return AddContactResult(false, lastError ?: "Unable to save contact")
+    }
+
+    private sealed class AccountTarget {
+        data class Named(val name: String, val type: String) : AccountTarget()
+        object Unspecified : AccountTarget()
+        object ExplicitNull : AccountTarget()
+    }
+
+    private fun collectAccountTargets(context: Context): List<AccountTarget> {
+        val targets = linkedSetOf<AccountTarget>()
+
+        // 1. Respect system default account (Android 16 DefaultAccount, Android 13-15 Settings)
+        val defaultAccount = resolveSystemDefaultAccount(context)
+        if (defaultAccount != null && defaultAccount.name.isNotBlank() && defaultAccount.type.isNotBlank()) {
+            targets.add(AccountTarget.Named(defaultAccount.name, defaultAccount.type))
+        }
+
+        // 2. Try device-designated local account (Android 11+)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            getLocalAccountApi30(context)?.let { (localName, localType) ->
+                targets.add(AccountTarget.Named(localName, localType))
+            }
+        }
+
+        // 3. Try local insert without explicit account, then legacy null pair
+        targets.add(AccountTarget.Unspecified)
+        targets.add(AccountTarget.ExplicitNull)
+
+        // 4. Fallback to existing writable accounts if provider rejects local/null inserts
+        collectWritableDeviceAccounts(context).forEach { (accName, accType) ->
+            targets.add(AccountTarget.Named(accName, accType))
+        }
+
+        return targets.toList()
+    }
+
+    private fun resolveSystemDefaultAccount(context: Context): Account? {
+        return try {
+            when {
+                Build.VERSION.SDK_INT >= 36 -> getDefaultAccountApi36(context.contentResolver)
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> getDefaultAccountApi33(context.contentResolver)
+                else -> null
+            }
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    @RequiresApi(36)
+    private fun getDefaultAccountApi36(resolver: ContentResolver): Account? =
+        ContactsContract.RawContacts.DefaultAccount.getDefaultAccountForNewContacts(resolver).account
+
+    @Suppress("DEPRECATION")
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    private fun getDefaultAccountApi33(resolver: ContentResolver): Account? =
+        ContactsContract.Settings.getDefaultAccount(resolver)
+
+    @RequiresApi(Build.VERSION_CODES.R)
+    private fun getLocalAccountApi30(context: Context): Pair<String, String>? {
+        return try {
+            val localName = ContactsContract.RawContacts.getLocalAccountName(context)?.trim()
+            val localType = ContactsContract.RawContacts.getLocalAccountType(context)?.trim()
+            if (!localName.isNullOrEmpty() && !localType.isNullOrEmpty()) {
+                localName to localType
+            } else {
+                null
+            }
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun collectWritableDeviceAccounts(context: Context): List<Pair<String, String>> {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+            return emptyList()
+        }
+
+        val readOnlyTypes = hashSetOf<String>()
+        val writableTypes = hashSetOf<String>()
+        try {
+            ContentResolver.getSyncAdapterTypes()
+                .filter { it.authority == ContactsContract.AUTHORITY }
+                .forEach { adapter ->
+                    if (adapter.supportsUploading()) writableTypes.add(adapter.accountType)
+                    else readOnlyTypes.add(adapter.accountType)
+                }
+        } catch (_: Throwable) {
+        }
+
+        val discovered = linkedSetOf<Pair<String, String>>()
+        val resolver = context.contentResolver
+
+        queryAccountPairs(
+            resolver = resolver,
+            uri = ContactsContract.Settings.CONTENT_URI,
+            nameCol = ContactsContract.Settings.ACCOUNT_NAME,
+            typeCol = ContactsContract.Settings.ACCOUNT_TYPE,
+            readOnlyCol = null,
+            selection = "${ContactsContract.Settings.DATA_SET} IS NULL",
+            readOnlyTypes = readOnlyTypes,
+            out = discovered
+        )
+        queryAccountPairs(
+            resolver = resolver,
+            uri = ContactsContract.RawContacts.CONTENT_URI,
+            nameCol = ContactsContract.RawContacts.ACCOUNT_NAME,
+            typeCol = ContactsContract.RawContacts.ACCOUNT_TYPE,
+            readOnlyCol = ContactsContract.RawContacts.RAW_CONTACT_IS_READ_ONLY,
+            selection = "${ContactsContract.RawContacts.DELETED} = 0 AND ${ContactsContract.RawContacts.DATA_SET} IS NULL",
+            readOnlyTypes = readOnlyTypes,
+            out = discovered
+        )
+
+        // Prefer syncable/uploading accounts first, then remaining non-read-only accounts
+        return discovered.sortedByDescending { (_, type) -> type in writableTypes }
+    }
+
+    private fun queryAccountPairs(
+        resolver: ContentResolver,
+        uri: android.net.Uri,
+        nameCol: String,
+        typeCol: String,
+        readOnlyCol: String?,
+        selection: String?,
+        readOnlyTypes: Set<String>,
+        out: MutableSet<Pair<String, String>>
+    ) {
+        val projection = if (readOnlyCol != null) arrayOf(nameCol, typeCol, readOnlyCol) else arrayOf(nameCol, typeCol)
+        try {
+            resolver.query(uri, projection, selection, null, null)?.use { cursor ->
+                val nameIdx = cursor.getColumnIndex(nameCol)
+                val typeIdx = cursor.getColumnIndex(typeCol)
+                val roIdx = readOnlyCol?.let { cursor.getColumnIndex(it) } ?: -1
+                if (nameIdx < 0 || typeIdx < 0) return
+                while (cursor.moveToNext()) {
+                    val isReadOnly = roIdx >= 0 && cursor.getInt(roIdx) != 0
+                    val accName = cursor.getString(nameIdx)?.trim()
+                    val accType = cursor.getString(typeIdx)?.trim()
+                    if (!isReadOnly && !accName.isNullOrEmpty() && !accType.isNullOrEmpty() && accType !in readOnlyTypes) {
+                        out.add(accName to accType)
+                    }
+                }
+            }
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun buildInsertOperations(
+        target: AccountTarget,
+        name: String,
+        phone: String,
+        email: String
+    ): ArrayList<ContentProviderOperation> {
         val ops = ArrayList<ContentProviderOperation>()
         val rawContactIndex = 0
 
-        ops.add(
-            ContentProviderOperation.newInsert(ContactsContract.RawContacts.CONTENT_URI)
-                .withValue(ContactsContract.RawContacts.ACCOUNT_TYPE, null)
-                .withValue(ContactsContract.RawContacts.ACCOUNT_NAME, null)
-                .build()
-        )
+        val rawBuilder = ContentProviderOperation.newInsert(ContactsContract.RawContacts.CONTENT_URI)
+        when (target) {
+            is AccountTarget.Named -> {
+                rawBuilder
+                    .withValue(ContactsContract.RawContacts.ACCOUNT_NAME, target.name)
+                    .withValue(ContactsContract.RawContacts.ACCOUNT_TYPE, target.type)
+            }
+            AccountTarget.Unspecified -> {
+                rawBuilder.withValue(
+                    ContactsContract.RawContacts.AGGREGATION_MODE,
+                    ContactsContract.RawContacts.AGGREGATION_MODE_DEFAULT
+                )
+            }
+            AccountTarget.ExplicitNull -> {
+                rawBuilder
+                    .withValue(ContactsContract.RawContacts.ACCOUNT_TYPE, null)
+                    .withValue(ContactsContract.RawContacts.ACCOUNT_NAME, null)
+            }
+        }
+        ops.add(rawBuilder.build())
 
         ops.add(
             ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
@@ -141,13 +353,12 @@ object ContactsHelper {
                 )
                 .withValue(
                     ContactsContract.CommonDataKinds.StructuredName.DISPLAY_NAME,
-                    trimmedName
+                    name
                 )
                 .build()
         )
 
-        val trimmedPhone = phone.trim()
-        if (trimmedPhone.isNotEmpty()) {
+        if (phone.isNotEmpty()) {
             ops.add(
                 ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
                     .withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, rawContactIndex)
@@ -155,7 +366,7 @@ object ContactsHelper {
                         ContactsContract.Data.MIMETYPE,
                         ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE
                     )
-                    .withValue(ContactsContract.CommonDataKinds.Phone.NUMBER, trimmedPhone)
+                    .withValue(ContactsContract.CommonDataKinds.Phone.NUMBER, phone)
                     .withValue(
                         ContactsContract.CommonDataKinds.Phone.TYPE,
                         ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE
@@ -164,8 +375,7 @@ object ContactsHelper {
             )
         }
 
-        val trimmedEmail = email.trim()
-        if (trimmedEmail.isNotEmpty()) {
+        if (email.isNotEmpty()) {
             ops.add(
                 ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
                     .withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, rawContactIndex)
@@ -173,7 +383,7 @@ object ContactsHelper {
                         ContactsContract.Data.MIMETYPE,
                         ContactsContract.CommonDataKinds.Email.CONTENT_ITEM_TYPE
                     )
-                    .withValue(ContactsContract.CommonDataKinds.Email.ADDRESS, trimmedEmail)
+                    .withValue(ContactsContract.CommonDataKinds.Email.ADDRESS, email)
                     .withValue(
                         ContactsContract.CommonDataKinds.Email.TYPE,
                         ContactsContract.CommonDataKinds.Email.TYPE_HOME
@@ -182,12 +392,7 @@ object ContactsHelper {
             )
         }
 
-        return try {
-            context.contentResolver.applyBatch(ContactsContract.AUTHORITY, ops)
-            true
-        } catch (_: Exception) {
-            false
-        }
+        return ops
     }
 
     fun toVCard(contacts: List<ContactEntry>): String {

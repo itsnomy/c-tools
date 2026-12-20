@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -17,33 +18,41 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+private fun hasContactsPermissions(context: Context): Boolean =
+    ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED &&
+        ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_CONTACTS) == PackageManager.PERMISSION_GRANTED
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ContactsScreen() {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
 
     var hasPermission by remember {
-        mutableStateOf(
-            ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED &&
-                ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_CONTACTS) == PackageManager.PERMISSION_GRANTED
-        )
+        mutableStateOf(hasContactsPermissions(context))
     }
+    var permissionDenied by remember { mutableStateOf(false) }
 
     var contacts by remember { mutableStateOf<List<ContactEntry>>(emptyList()) }
     var isLoading by remember { mutableStateOf(false) }
@@ -64,11 +73,25 @@ fun ContactsScreen() {
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
-    ) { grants ->
-        val readOk = grants[Manifest.permission.READ_CONTACTS] == true
-        val writeOk = grants[Manifest.permission.WRITE_CONTACTS] == true
-        hasPermission = readOk && writeOk
-        if (hasPermission) refreshContacts()
+    ) {
+        val granted = hasContactsPermissions(context)
+        hasPermission = granted
+        permissionDenied = !granted
+        if (granted) refreshContacts()
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                val granted = hasContactsPermissions(context)
+                if (granted != hasPermission) {
+                    hasPermission = granted
+                    if (granted) permissionDenied = false
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     val exportVcfLauncher = rememberLauncherForActivityResult(
@@ -166,6 +189,17 @@ fun ContactsScreen() {
                             )
                         }) {
                             Text("Grant Permission")
+                        }
+                        if (permissionDenied) {
+                            OutlinedButton(onClick = {
+                                val intent = Intent(
+                                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                    Uri.fromParts("package", context.packageName, null)
+                                )
+                                context.startActivity(intent)
+                            }) {
+                                Text("Open App Settings")
+                            }
                         }
                     }
                 }
@@ -322,14 +356,16 @@ fun ContactsScreen() {
             onSave = { name, phone, email ->
                 showAddDialog = false
                 scope.launch {
-                    val ok = withContext(Dispatchers.IO) {
-                        ContactsHelper.addContact(context, name, phone, email)
+                    val result = withContext(Dispatchers.IO) {
+                        ContactsHelper.addContactDetailed(context, name, phone, email)
                     }
-                    if (ok) {
-                        refreshContacts()
-                        statusBanner = "Added contact \"$name\""
+                    if (result.success) {
+                        contacts = withContext(Dispatchers.IO) { ContactsHelper.loadContacts(context) }
+                        statusBanner = "Added contact \"${name.trim()}\""
                     } else {
-                        statusBanner = "Failed to add contact"
+                        hasPermission = hasContactsPermissions(context)
+                        statusBanner = result.errorMessage?.let { "Failed to add contact: $it" }
+                            ?: "Failed to add contact"
                     }
                 }
             },
@@ -422,6 +458,7 @@ private fun AddContactDialog(
                     onValueChange = { phone = it },
                     label = { Text("Phone Number") },
                     singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
@@ -429,6 +466,7 @@ private fun AddContactDialog(
                     onValueChange = { email = it },
                     label = { Text("Email Address") },
                     singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                     modifier = Modifier.fillMaxWidth()
                 )
             }
