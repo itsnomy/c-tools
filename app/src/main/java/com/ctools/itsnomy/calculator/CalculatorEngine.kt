@@ -297,16 +297,10 @@ object CalculatorEngine {
                     if (abs(res) < 1e-15) 0.0 else res
                 }
                 "asin" -> {
-                    if (!(arg >= -1.0 - DOMAIN_EPS && arg <= 1.0 + DOMAIN_EPS)) {
-                        throw ArithmeticException("Domain error (-1 ≤ x ≤ 1)")
-                    }
                     val rad = asin(arg.coerceIn(-1.0, 1.0))
                     if (isDegreeMode) Math.toDegrees(rad) else rad
                 }
                 "acos" -> {
-                    if (!(arg >= -1.0 - DOMAIN_EPS && arg <= 1.0 + DOMAIN_EPS)) {
-                        throw ArithmeticException("Domain error (-1 ≤ x ≤ 1)")
-                    }
                     val rad = acos(arg.coerceIn(-1.0, 1.0))
                     if (isDegreeMode) Math.toDegrees(rad) else rad
                 }

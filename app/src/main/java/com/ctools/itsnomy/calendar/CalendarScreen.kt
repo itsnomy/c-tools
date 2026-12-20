@@ -42,18 +42,18 @@ private data class DayCell(
 )
 
 private val HIJRI_MONTH_NAMES = listOf(
-    "Muharram",
-    "Safar",
-    "Rabi' al-Awwal",
-    "Rabi' al-Thani",
-    "Jumada al-Ula",
-    "Jumada al-Akhirah",
-    "Rajab",
-    "Sha'ban",
-    "Ramadan",
-    "Shawwal",
-    "Dhu al-Qi'dah",
-    "Dhu al-Hijjah"
+    "محرّم",
+    "صفر",
+    "ربیع الاوّل",
+    "ربیع الثانی",
+    "جمادی الاوّل",
+    "جمادی الثانی",
+    "رجب",
+    "شعبان",
+    "رمضان",
+    "شوال",
+    "ذی القعدۃ",
+    "ذی الحج"
 )
 
 private fun hijriMonthName(month: Int): String =
