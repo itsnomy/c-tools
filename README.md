@@ -44,7 +44,9 @@
 
 This repository includes a GitHub Actions workflow at `.github/workflows/build-release.yml`:
 - **On every push to `main`**: Builds the R8-optimized APK and uploads it as a workflow artifact.
-- **On pushing a version tag (e.g. `v1.0.0`) or manual `workflow_dispatch`**: Builds the APK and automatically creates a GitHub Release with the APK attached.
+- **On pushing a version tag (e.g. `v1.2`) or manual `workflow_dispatch`**: Builds the APK and automatically creates a GitHub Release with the APK attached.
+
+See [CHANGELOG.md](CHANGELOG.md) for the release history.
 
 ### Local Build
 ```bash

@@ -297,11 +297,13 @@ object CalculatorEngine {
                     if (abs(res) < 1e-15) 0.0 else res
                 }
                 "asin" -> {
-                    val rad = asin(arg.coerceIn(-1.0, 1.0))
+                    val input = inverseTrigInput(name, arg)
+                    val rad = asin(input)
                     if (isDegreeMode) Math.toDegrees(rad) else rad
                 }
                 "acos" -> {
-                    val rad = acos(arg.coerceIn(-1.0, 1.0))
+                    val input = inverseTrigInput(name, arg)
+                    val rad = acos(input)
                     if (isDegreeMode) Math.toDegrees(rad) else rad
                 }
                 "atan" -> {
@@ -323,6 +325,17 @@ object CalculatorEngine {
                 "abs" -> abs(arg)
                 else -> throw IllegalArgumentException("Unknown function: $name")
             }
+        }
+
+        private fun inverseTrigInput(name: String, arg: Double): Double {
+            // Inverse sine/cosine take a ratio, not an angle, in both DEG and RAD modes.
+            // Only tolerate a few floating-point rounding steps beyond the endpoints;
+            // clamping arbitrary values silently produces incorrect endpoint angles.
+            val roundingTolerance = 4 * Math.ulp(1.0)
+            if (!arg.isFinite() || arg < -1.0 - roundingTolerance || arg > 1.0 + roundingTolerance) {
+                throw ArithmeticException("$name input must be between -1 and 1")
+            }
+            return arg.coerceIn(-1.0, 1.0)
         }
 
         private fun factorial(x: Double): Double {
